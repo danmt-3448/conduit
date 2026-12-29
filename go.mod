@@ -3,6 +3,7 @@ module github.com/danmt-3448/conduit
 go 1.27.4
 
 require (
+	github.com/gosimple/slug v1.15.0
 	github.com/joho/godotenv v1.5.1
 	github.com/labstack/echo/v5 v5.5.0
 	gorm.io/driver/postgres v1.6.3
@@ -10,6 +11,7 @@ require (
 )
 
 require (
+	github.com/gosimple/unidecode v1.0.1 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
 	github.com/jackc/pgx/v5 v5.10.0 // indirect

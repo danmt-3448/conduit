@@ -44,7 +44,7 @@ func main() {
 		return c.JSON(http.StatusOK, map[string]string{"message": "pong"})
 	})
 
-	router.Setup(e)
+	router.Setup(e, db)
 
 	for _, r := range e.Router().Routes() {
 		e.Logger.Info("route registered", "method", r.Method, "path", r.Path)
