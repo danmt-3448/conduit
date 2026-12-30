@@ -3,8 +3,8 @@ package handlers
 import (
 	"errors"
 	"net/http"
-	"time"
 
+	"github.com/danmt-3448/conduit/internal/dto"
 	"github.com/danmt-3448/conduit/internal/models"
 	"github.com/danmt-3448/conduit/internal/repository"
 	"github.com/gosimple/slug"
@@ -12,38 +12,13 @@ import (
 	"gorm.io/gorm"
 )
 
-// ArticleResponse is the RealWorld-shaped view of an article. It deliberately
-// omits gorm.Model internals (ID, DeletedAt) and uses camelCase JSON keys.
-type ArticleResponse struct {
-	Slug        string    `json:"slug"`
-	Title       string    `json:"title"`
-	Description string    `json:"description"`
-	Body        string    `json:"body"`
-	TagList     []string  `json:"tagList"`
-	CreatedAt   time.Time `json:"createdAt"`
-	UpdatedAt   time.Time `json:"updatedAt"`
-}
-
-// toArticleResponse maps a model to its response shape (requirement: never
-// return the model directly). TagList is empty until article-tag links exist.
-func toArticleResponse(a models.Article) ArticleResponse {
-	return ArticleResponse{
-		Slug:        a.Slug,
-		Title:       a.Title,
-		Description: a.Description,
-		Body:        a.Body,
-		TagList:     make([]string, 0),
-		CreatedAt:   a.CreatedAt,
-		UpdatedAt:   a.UpdatedAt,
-	}
-}
-
 // CreateArticleReq is the RealWorld-wrapped body for POST /api/articles.
 type CreateArticleReq struct {
 	Article struct {
-		Title       string `json:"title"`
-		Description string `json:"description"`
-		Body        string `json:"body"`
+		Title       string   `json:"title"`
+		Description string   `json:"description"`
+		Body        string   `json:"body"`
+		TagList     []string `json:"tagList"`
 	} `json:"article"`
 }
 
@@ -74,9 +49,9 @@ func (h *ArticleHandler) List(c *echo.Context) error {
 		return err
 	}
 
-	articles := make([]ArticleResponse, 0, len(list))
+	articles := make([]dto.ArticleDTO, 0, len(list))
 	for _, a := range list {
-		articles = append(articles, toArticleResponse(a))
+		articles = append(articles, dto.ToArticleDTO(a))
 	}
 
 	return c.JSON(http.StatusOK, map[string]any{
@@ -97,13 +72,14 @@ func (h *ArticleHandler) Get(c *echo.Context) error {
 		return err
 	}
 
-	return c.JSON(http.StatusOK, map[string]any{"article": toArticleResponse(*a)})
+	return c.JSON(http.StatusOK, map[string]any{"article": dto.ToArticleDTO(*a)})
 }
 
 // Create handles POST /api/articles. The slug is derived from the title; the
 // client never sends it.
 func (h *ArticleHandler) Create(c *echo.Context) error {
 	var req CreateArticleReq
+
 	if err := c.Bind(&req); err != nil {
 		return err // malformed JSON -> 400
 	}
@@ -118,11 +94,11 @@ func (h *ArticleHandler) Create(c *echo.Context) error {
 		Body:        req.Article.Body,
 		AuthorID:    1, // no auth yet; fixed demo author
 	}
-	if err := h.repo.Create(c.Request().Context(), &a); err != nil {
+	if err := h.repo.Create(c.Request().Context(), &a, req.Article.TagList); err != nil {
 		return err
 	}
 
-	return c.JSON(http.StatusCreated, map[string]any{"article": toArticleResponse(a)})
+	return c.JSON(http.StatusCreated, map[string]any{"article": dto.ToArticleDTO(a)})
 }
 
 // Update handles PUT /api/articles/:slug. Only fields present in the body are
@@ -156,7 +132,7 @@ func (h *ArticleHandler) Update(c *echo.Context) error {
 		return err
 	}
 
-	return c.JSON(http.StatusOK, map[string]any{"article": toArticleResponse(*a)})
+	return c.JSON(http.StatusOK, map[string]any{"article": dto.ToArticleDTO(*a)})
 }
 
 // Delete handles DELETE /api/articles/:slug and returns 204 on success.

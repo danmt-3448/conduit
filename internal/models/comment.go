@@ -8,4 +8,5 @@ type Comment struct {
 	Body      string
 	ArticleID uint
 	AuthorID  uint
+	Author    User // Belongs To (dùng AuthorID)
 }

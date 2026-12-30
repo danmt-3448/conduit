@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"log"
 	"time"
 
@@ -9,7 +10,6 @@ import (
 	"github.com/joho/godotenv"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 func main() {
@@ -25,60 +25,106 @@ func main() {
 		log.Fatal(err)
 	}
 
-	// skipDuplicates returns a fresh session each call: a *gorm.DB carrying a
-	// clause must not be reused across Create calls (it keeps stale state).
-	skipDuplicates := func() *gorm.DB {
-		return db.Clauses(clause.OnConflict{DoNothing: true})
-	}
+	// --- Users: jake, jane (FirstOrCreate theo username -> không tạo trùng) ---
+	jake := upsertUser(db, "jake", "jake@conduit.dev")
+	jane := upsertUser(db, "jane", "jane@conduit.dev")
 
-	// author for the seeded articles
-	author := models.User{Username: "demo", Email: "demo@conduit.dev", Password: "x"}
-	if err := skipDuplicates().Create(&author).Error; err != nil {
-		log.Fatal(err)
-	}
+	// --- Tags (FirstOrCreate theo name -> bảng tags không có bản ghi trùng) ---
+	tagGo := upsertTag(db, "go")
+	tagEcho := upsertTag(db, "echo")
+	tagGorm := upsertTag(db, "gorm")
+	tagPostgres := upsertTag(db, "postgres")
+	tagRealworld := upsertTag(db, "realworld")
 
-	tags := []models.Tag{
-		{Name: "go"},
-		{Name: "echo"},
-		{Name: "gorm"},
-		{Name: "postgres"},
-		{Name: "realworld"},
-	}
-	if err := skipDuplicates().Create(&tags).Error; err != nil {
-		log.Fatal(err)
-	}
-
-	// Explicit, increasing CreatedAt so "newest first" ordering is deterministic.
+	// CreatedAt tăng dần để thứ tự "mới nhất trước" xác định được.
 	base := time.Now()
-	articles := []models.Article{
+
+	// --- Articles: gán tác giả + gắn 2–3 tag + 3–5 comment mỗi bài ---
+	seeds := []struct {
+		slug, title, desc, body string
+		author                  models.User
+		createdAt               time.Time
+		tags                    []models.Tag
+		commenters              []models.User // mỗi phần tử = 1 comment, do user này viết
+	}{
 		{
-			Model:       gorm.Model{CreatedAt: base.Add(-2 * time.Hour)},
-			Slug:        "first-article",
-			Title:       "First Article",
-			Description: "the oldest one",
-			Body:        "body of the first article",
-			AuthorID:    1,
+			"first-article", "First Article", "the oldest one", "body of the first article",
+			jake, base.Add(-2 * time.Hour),
+			[]models.Tag{tagGo, tagEcho},
+			[]models.User{jane, jake, jane}, // 3 comment
 		},
 		{
-			Model:       gorm.Model{CreatedAt: base.Add(-1 * time.Hour)},
-			Slug:        "second-article",
-			Title:       "Second Article",
-			Description: "the middle one",
-			Body:        "body of the second article",
-			AuthorID:    1,
+			"second-article", "Second Article", "the middle one", "body of the second article",
+			jane, base.Add(-1 * time.Hour),
+			[]models.Tag{tagGo, tagGorm, tagPostgres},
+			[]models.User{jake, jane, jake, jane}, // 4 comment
 		},
 		{
-			Model:       gorm.Model{CreatedAt: base},
-			Slug:        "third-article",
-			Title:       "Third Article",
-			Description: "the newest one",
-			Body:        "body of the third article",
-			AuthorID:    1,
+			"third-article", "Third Article", "the newest one", "body of the third article",
+			jake, base,
+			[]models.Tag{tagRealworld, tagEcho, tagGorm},
+			[]models.User{jane, jake, jane, jake, jane}, // 5 comment
 		},
-	}
-	if err := skipDuplicates().Create(&articles).Error; err != nil {
-		log.Fatal(err)
 	}
 
-	log.Printf("seeded %d tags, %d articles", len(tags), len(articles))
+	for _, s := range seeds {
+		// FirstOrCreate theo slug: Where = điều kiện tìm, Attrs = giá trị dùng khi tạo mới.
+		article := models.Article{}
+		if err := db.Where(models.Article{Slug: s.slug}).
+			Attrs(models.Article{
+				Model:       gorm.Model{CreatedAt: s.createdAt},
+				Title:       s.title,
+				Description: s.desc,
+				Body:        s.body,
+				AuthorID:    s.author.ID,
+			}).
+			FirstOrCreate(&article).Error; err != nil {
+			log.Fatal(err)
+		}
+
+		// Gắn tag qua bảng trung gian. Replace = đặt đúng tập tag này
+		// (chạy seed lại không nhân đôi liên kết).
+		if err := db.Model(&article).Association("Tags").Replace(s.tags); err != nil {
+			log.Fatal(err)
+		}
+
+		// Comment: chỉ seed khi bài chưa có comment -> idempotent.
+		var n int64
+		db.Model(&models.Comment{}).Where("article_id = ?", article.ID).Count(&n)
+		if n == 0 {
+			comments := make([]models.Comment, 0, len(s.commenters))
+			for i, u := range s.commenters {
+				comments = append(comments, models.Comment{
+					Body:      fmt.Sprintf("Comment #%d on %s", i+1, s.slug),
+					ArticleID: article.ID,
+					AuthorID:  u.ID,
+				})
+			}
+			if err := db.Create(&comments).Error; err != nil {
+				log.Fatal(err)
+			}
+		}
+	}
+
+	log.Println("seed done: 2 users (jake, jane), 5 tags, 3 articles with tags + comments")
+}
+
+// upsertUser tìm user theo username, chưa có thì tạo. Trả về bản ghi (đã có ID).
+func upsertUser(db *gorm.DB, username, email string) models.User {
+	u := models.User{}
+	if err := db.Where(models.User{Username: username}).
+		Attrs(models.User{Email: email, Password: "x"}).
+		FirstOrCreate(&u).Error; err != nil {
+		log.Fatal(err)
+	}
+	return u
+}
+
+// upsertTag tìm tag theo name, chưa có thì tạo. Trả về bản ghi (đã có ID).
+func upsertTag(db *gorm.DB, name string) models.Tag {
+	t := models.Tag{}
+	if err := db.Where(models.Tag{Name: name}).FirstOrCreate(&t).Error; err != nil {
+		log.Fatal(err)
+	}
+	return t
 }
