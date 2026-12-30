@@ -8,6 +8,7 @@ import (
 // Config holds application settings read from the environment.
 type Config struct {
 	DatabaseURL string
+	JWTSecret   string
 }
 
 // Load reads configuration from environment variables.
@@ -16,5 +17,9 @@ func Load() (*Config, error) {
 	if dsn == "" {
 		return nil, fmt.Errorf("DATABASE_URL is not set")
 	}
-	return &Config{DatabaseURL: dsn}, nil
+	secret := os.Getenv("JWT_SECRET")
+	if secret == "" {
+		return nil, fmt.Errorf("JWT_SECRET is not set")
+	}
+	return &Config{DatabaseURL: dsn, JWTSecret: secret}, nil
 }

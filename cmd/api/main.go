@@ -24,7 +24,9 @@ func main() {
 		return
 	}
 
-	db, err := gorm.Open(postgres.Open(cfg.DatabaseURL), &gorm.Config{})
+	// TranslateError maps driver errors (e.g. Postgres unique violation 23505)
+	// to GORM's typed errors, so handlers can match gorm.ErrDuplicatedKey.
+	db, err := gorm.Open(postgres.Open(cfg.DatabaseURL), &gorm.Config{TranslateError: true})
 	if err != nil {
 		e.Logger.Error("failed to connect database", "error", err)
 		return
@@ -44,7 +46,7 @@ func main() {
 		return c.JSON(http.StatusOK, map[string]string{"message": "pong"})
 	})
 
-	router.Setup(e, db)
+	router.Setup(e, db, []byte(cfg.JWTSecret))
 
 	for _, r := range e.Router().Routes() {
 		e.Logger.Info("route registered", "method", r.Method, "path", r.Path)

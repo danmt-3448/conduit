@@ -20,8 +20,8 @@ type CreateCommentReq struct {
 }
 
 // CommentHandler serves the comment endpoints nested under an article slug. It
-// needs the article repo (to resolve the slug and 404), the user repo (to
-// resolve the X-Debug-User author) and the comment repo.
+// needs the article repo (to resolve the slug and 404), the user repo (to load
+// the author from the JWT claims) and the comment repo.
 type CommentHandler struct {
 	articles repository.ArticleRepository
 	comments repository.CommentRepository
@@ -57,8 +57,8 @@ func (h *CommentHandler) List(c *echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{"comments": comments})
 }
 
-// Create handles POST /api/articles/:slug/comments. The author is taken from
-// the X-Debug-User header (temporary, until JWT auth exists).
+// Create handles POST /api/articles/:slug/comments. The author is the user in
+// the JWT, read from the verified claims.
 func (h *CommentHandler) Create(c *echo.Context) error {
 	a, err := h.articles.FindBySlug(c.Request().Context(), c.Param("slug"))
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -68,11 +68,7 @@ func (h *CommentHandler) Create(c *echo.Context) error {
 		return err
 	}
 
-	username := c.Request().Header.Get("X-Debug-User")
-	if username == "" {
-		return echo.NewHTTPError(http.StatusUnauthorized, "X-Debug-User header is required")
-	}
-	author, err := h.users.FindByUsername(c.Request().Context(), username)
+	author, err := h.users.FindByID(c.Request().Context(), CurrentUserID(c))
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return echo.NewHTTPError(http.StatusUnauthorized, "unknown user")
 	}
@@ -96,6 +92,7 @@ func (h *CommentHandler) Create(c *echo.Context) error {
 	if err := h.comments.Create(c.Request().Context(), &comment); err != nil {
 		return err
 	}
+	comment.Author = *author // populate for the response; Create only set AuthorID
 
 	return c.JSON(http.StatusCreated, map[string]any{"comment": dto.ToCommentDTO(comment)})
 }

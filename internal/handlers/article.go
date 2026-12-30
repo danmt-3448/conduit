@@ -92,13 +92,20 @@ func (h *ArticleHandler) Create(c *echo.Context) error {
 		Title:       req.Article.Title,
 		Description: req.Article.Description,
 		Body:        req.Article.Body,
-		AuthorID:    1, // no auth yet; fixed demo author
+		AuthorID:    CurrentUserID(c), // author is the user in the JWT
 	}
 	if err := h.repo.Create(c.Request().Context(), &a, req.Article.TagList); err != nil {
 		return err
 	}
 
-	return c.JSON(http.StatusCreated, map[string]any{"article": dto.ToArticleDTO(a)})
+	// Reload so Author (and Tags) are preloaded for the response; Create only
+	// sets AuthorID, not the Author association.
+	created, err := h.repo.FindBySlug(c.Request().Context(), a.Slug)
+	if err != nil {
+		return err
+	}
+
+	return c.JSON(http.StatusCreated, map[string]any{"article": dto.ToArticleDTO(*created)})
 }
 
 // Update handles PUT /api/articles/:slug. Only fields present in the body are
